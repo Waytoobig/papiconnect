@@ -9,6 +9,8 @@ export type PublicRequestRecord = Pick<
   | "preferredGender"
   | "age"
   | "desiredAge"
+  | "desiredAgeMin"
+  | "desiredAgeMax"
   | "location"
   | "offers"
   | "description"
@@ -30,7 +32,8 @@ export function toPublicRequest(record: PublicRequestRecord) {
     gender: record.gender,
     preferredGender: record.preferredGender,
     age: record.age,
-    desiredAge: record.desiredAge,
+    desiredAgeMin: record.desiredAgeMin ?? record.desiredAge,
+    desiredAgeMax: record.desiredAgeMax ?? record.desiredAge,
     location: record.location,
     offers: record.offers,
     description: record.description,

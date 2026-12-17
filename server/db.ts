@@ -248,6 +248,8 @@ export async function listApprovedRequests() {
       preferredGender: requests.preferredGender,
       age: requests.age,
       desiredAge: requests.desiredAge,
+      desiredAgeMin: requests.desiredAgeMin,
+      desiredAgeMax: requests.desiredAgeMax,
       location: requests.location,
       offers: requests.offers,
       description: requests.description,
@@ -269,6 +271,8 @@ export async function listRequestsForAdmin() {
       preferredGender: requests.preferredGender,
       age: requests.age,
       desiredAge: requests.desiredAge,
+      desiredAgeMin: requests.desiredAgeMin,
+      desiredAgeMax: requests.desiredAgeMax,
       location: requests.location,
       offers: requests.offers,
       description: requests.description,
@@ -288,8 +292,10 @@ export async function listRequestsForAdmin() {
     .where(inArray(requestPhotos.requestId, records.map(record => record.id)))
     .groupBy(requestPhotos.requestId);
   const countsByRequestId = new Map(photoCounts.map(row => [row.requestId, row.count]));
-  return records.map(record => ({
+  return records.map(({ desiredAge, desiredAgeMin, desiredAgeMax, ...record }) => ({
     ...record,
+    desiredAgeMin: desiredAgeMin ?? desiredAge,
+    desiredAgeMax: desiredAgeMax ?? desiredAge,
     photoCount: countsByRequestId.get(record.id) ?? 0,
   }));
 }

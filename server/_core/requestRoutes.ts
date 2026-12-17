@@ -13,18 +13,29 @@ import {
 } from "./adminAuth";
 import { isSupportedPhoto, isSupportedPhotoType, isValidRequestPhotos, toPublicRequest } from "./requestPrivacy";
 import { createSuccessfulRequestLimiter } from "./requestRateLimit";
+import { isValidDesiredAgeRange } from "../../shared/ageRange";
 
 const requestSchema = z.object({
   lookingFor: z.enum(["FWB", "Fuckmate", "Hookup", "One-night", "Casual Dating", "Other"]),
   gender: z.string().trim().min(1).max(40),
   preferredGender: z.string().trim().min(1).max(40),
   age: z.coerce.number().int().min(18).max(100),
-  desiredAge: z.coerce.number().int().min(18).max(100),
+  desiredAgeMin: z.coerce.number().int().min(18).max(100),
+  desiredAgeMax: z.coerce.number().int().min(18).max(100),
   location: z.string().trim().min(2).max(80),
   offers: z.string().trim().min(1).max(500),
   description: z.string().trim().max(300).optional().default(""),
   whatsapp: z.string().trim().regex(/^[+0-9().\-\s]{7,30}$/),
   privacyConsent: z.literal("yes"),
+});
+const validatedRequestSchema = requestSchema.superRefine((data, context) => {
+  if (!isValidDesiredAgeRange(data.desiredAgeMin, data.desiredAgeMax)) {
+    context.addIssue({
+      code: "custom",
+      path: ["desiredAgeMax"],
+      message: "Maximum age must be greater than or equal to minimum age.",
+    });
+  }
 });
 
 const adminLoginSchema = z.object({
@@ -144,9 +155,16 @@ export function registerRequestRoutes(app: Express): void {
   });
 
   app.post("/api/requests", enforceRequestRateLimit, handlePhotoUpload, async (req, res) => {
-    const parsed = requestSchema.safeParse(req.body);
+    const parsed = validatedRequestSchema.safeParse(req.body);
     const photos = Array.isArray(req.files) ? req.files : [];
-    if (!parsed.success || !isValidRequestPhotos(photos)) {
+    if (!parsed.success) {
+      const ageRangeError = parsed.error.issues.find(issue => issue.path[0] === "desiredAgeMax");
+      res.status(400).json({
+        error: ageRangeError?.message ?? `Complete all required fields and upload ${MIN_REQUEST_PHOTOS} to ${MAX_REQUEST_PHOTOS} valid photos.`,
+      });
+      return;
+    }
+    if (!isValidRequestPhotos(photos)) {
       res.status(400).json({
         error: `Complete all required fields and upload ${MIN_REQUEST_PHOTOS} to ${MAX_REQUEST_PHOTOS} valid photos.`,
       });
@@ -161,7 +179,8 @@ export function registerRequestRoutes(app: Express): void {
           gender: clean(data.gender),
           preferredGender: clean(data.preferredGender),
           age: data.age,
-          desiredAge: data.desiredAge,
+          desiredAgeMin: data.desiredAgeMin,
+          desiredAgeMax: data.desiredAgeMax,
           location: clean(data.location),
           offers: clean(data.offers),
           description: clean(data.description),

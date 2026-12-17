@@ -31,6 +31,8 @@ export const requests = mysqlTable("requests", {
   preferredGender: varchar("preferredGender", { length: 40 }).notNull(),
   age: int("age").notNull(),
   desiredAge: int("desiredAge"),
+  desiredAgeMin: int("desiredAgeMin"),
+  desiredAgeMax: int("desiredAgeMax"),
   location: varchar("location", { length: 80 }).notNull(),
   offers: text("offers"),
   description: text("description").notNull(),

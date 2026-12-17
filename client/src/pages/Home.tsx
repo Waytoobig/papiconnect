@@ -1,15 +1,16 @@
 import { useEffect, useMemo, useState } from "react";
 import { ArrowRight, Check, ChevronDown, LockKeyhole, ShieldCheck, Sparkles } from "lucide-react";
 import { MAX_REQUEST_PHOTO_BYTES, MAX_REQUEST_PHOTOS, MIN_REQUEST_PHOTOS } from "../../../shared/const";
+import { formatDesiredAgeRange, isValidDesiredAgeRange } from "../../../shared/ageRange";
 
 type View = "home" | "request" | "browse" | "terms" | "privacy";
-type FormState = { lookingFor: string; gender: string; preferredGender: string; age: string; desiredAge: string; location: string; offers: string; description: string; whatsapp: string };
-type PublicListing = { id: number; lookingFor: string; gender: string; preferredGender: string; age: number; desiredAge: number | null; location: string; offers: string | null; description: string };
+type FormState = { lookingFor: string; gender: string; preferredGender: string; age: string; desiredAgeMin: string; desiredAgeMax: string; location: string; offers: string; description: string; whatsapp: string };
+type PublicListing = { id: number; lookingFor: string; gender: string; preferredGender: string; age: number; desiredAgeMin: number | null; desiredAgeMax: number | null; location: string; offers: string | null; description: string };
 
 const PAPICONNECT_WHATSAPP_URL = "https://wa.me/2349024183050";
 const PHOTO_COMPRESSION_THRESHOLD_BYTES = 1_500_000;
 const MAX_UPLOAD_IMAGE_DIMENSION = 1600;
-const initialForm: FormState = { lookingFor: "", gender: "", preferredGender: "", age: "", desiredAge: "", location: "", offers: "", description: "", whatsapp: "" };
+const initialForm: FormState = { lookingFor: "", gender: "", preferredGender: "", age: "", desiredAgeMin: "", desiredAgeMax: "", location: "", offers: "", description: "", whatsapp: "" };
 
 function getApplicationUrl(requestId: number): string {
   const message = `Hi Papi, I would like to apply for request #${requestId}.`;
@@ -79,7 +80,7 @@ function RequestView() {
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setError("");
-    if (!form.lookingFor || !form.gender || !form.preferredGender || !form.age || !form.desiredAge || !form.location || !form.offers || !form.whatsapp || photos.length < MIN_REQUEST_PHOTOS) {
+    if (!form.lookingFor || !form.gender || !form.preferredGender || !form.age || !form.desiredAgeMin || !form.desiredAgeMax || !form.location || !form.offers || !form.whatsapp || photos.length < MIN_REQUEST_PHOTOS) {
       setError(`Please complete all required fields and select at least ${MIN_REQUEST_PHOTOS} photos.`);
       return;
     }
@@ -91,8 +92,12 @@ function RequestView() {
       setError("Use JPEG, PNG, or WebP photos that are each 4 MB or smaller.");
       return;
     }
-    if ([form.age, form.desiredAge].some(value => Number(value) < 18 || Number(value) > 100)) {
-      setError("Your age and preferred age must both be between 18 and 100.");
+    if ([form.age, form.desiredAgeMin, form.desiredAgeMax].some(value => Number(value) < 18 || Number(value) > 100)) {
+      setError("Your age and desired age range must be between 18 and 100.");
+      return;
+    }
+    if (!isValidDesiredAgeRange(Number(form.desiredAgeMin), Number(form.desiredAgeMax))) {
+      setError("The minimum desired age cannot be greater than the maximum age.");
       return;
     }
     if (!privacyConfirmed) {
@@ -134,7 +139,83 @@ function RequestView() {
 
   if (success) return <main className="content-page"><div className="success-card"><div className="success-icon"><Check /></div><p className="eyebrow">Request received</p><h1>You’re on the list.</h1><p>Your request is private and will be reviewed by an administrator. Only approved non-private details may appear publicly.</p><button className="btn btn-primary" onClick={() => setSuccess(false)}>Submit another request <ArrowRight size={17} /></button></div></main>;
 
-  return <main className="content-page"><div className="page-intro"><div className="section-label">02 / Make a request</div><h1>Your next move<br /><em>starts here.</em></h1><p>Tell us a little about what you’re looking for. Keep it clear, keep it respectful.</p></div><form className="request-form" onSubmit={submit}><div className="form-section"><div className="section-label">The basics</div><div className="field-grid"><Field label="What are you looking for?" required><select required value={form.lookingFor} onChange={e => update("lookingFor", e.target.value)}><option value="">Select one</option>{["FWB", "Fuckmate", "Hookup", "One-night", "Casual Dating", "Other"].map(x => <option key={x}>{x}</option>)}</select></Field><Field label="Your gender" required><select required value={form.gender} onChange={e => update("gender", e.target.value)}><option value="">Select one</option>{["Man", "Woman", "Non-binary", "Prefer not to say"].map(x => <option key={x}>{x}</option>)}</select></Field><Field label="Preferred gender" required><select required value={form.preferredGender} onChange={e => update("preferredGender", e.target.value)}><option value="">Select one</option>{["Men", "Women", "Any", "Non-binary", "No preference"].map(x => <option key={x}>{x}</option>)}</select></Field><Field label="Your age" required><input required type="number" min="18" max="100" placeholder="18+" value={form.age} onChange={e => update("age", e.target.value)} /></Field><Field label="Age you are looking for" required><input required type="number" min="18" max="100" placeholder="18–100" value={form.desiredAge} onChange={e => update("desiredAge", e.target.value)} /></Field><Field label="State and area" required wide><input required maxLength={80} placeholder="e.g. Lagos, Ajah" value={form.location} onChange={e => update("location", e.target.value)} /></Field><p className="field-note field-grid-note">Enter your state and area/neighborhood only. Do not include your street or home address.</p></div></div><div className="form-section"><div className="section-label">Your profile</div><Field label="What I offer" required><textarea required maxLength={500} rows={4} placeholder="Describe what you offer in a respectful, clear way." value={form.offers} onChange={e => update("offers", e.target.value)} /><span className="counter">{form.offers.length}/500</span></Field><Field label="More about me"><textarea maxLength={300} rows={4} placeholder="What else should someone know before they reach out?" value={form.description} onChange={e => update("description", e.target.value)} /><span className="counter">{form.description.length}/300</span></Field></div><div className="form-section"><div className="section-label">Private contact details</div><Field label="WhatsApp number" required><input required type="tel" minLength={7} maxLength={30} placeholder="Visible only to the administrator" value={form.whatsapp} onChange={e => update("whatsapp", e.target.value)} /></Field><p className="field-note"><LockKeyhole size={14} /> Your number is private and is never included in public listings.</p><Field label="Photos" required><input key={photoInputKey} multiple required type="file" accept="image/jpeg,image/png,image/webp" onChange={event => setPhotos(Array.from(event.currentTarget.files ?? []))} /></Field><p className="field-note">Select {MIN_REQUEST_PHOTOS}–{MAX_REQUEST_PHOTOS} JPEG, PNG, or WebP photos, up to 4 MB each. Previews are shown here; submitted photos stay private and only the administrator can view them.</p>{photoPreviews.length > 0 && <div className="photo-preview-grid">{photoPreviews.map((preview, index) => <figure key={`${preview.file.name}-${preview.file.lastModified}-${index}`}><img src={preview.url} alt={`Selected photo ${index + 1} preview`} /><figcaption>Photo {index + 1}</figcaption></figure>)}</div>}<label className="privacy-consent"><input required type="checkbox" checked={privacyConfirmed} onChange={e => setPrivacyConfirmed(e.target.checked)} /><span>I agree that the administrator can review my photos and phone number. If approved, my age, desired age, gender, preference, state and area, offer, and description may appear on my public profile. My photos, phone number, and street/home address will not be public.</span></label></div>{error && <div className="form-error" role="alert">{error}</div>}<button disabled={busy} className="btn btn-primary submit-btn" type="submit">{busy ? "Sending…" : "Send my request"} <ArrowRight size={18} /></button><p className="form-disclaimer">By submitting, you confirm you are 18+ and agree to respectful, consensual communication.</p></form></main>;
+  return (
+    <main className="content-page">
+      <div className="page-intro">
+        <div className="section-label">02 / Make a request</div>
+        <h1>Your next move<br /><em>starts here.</em></h1>
+        <p>Tell us a little about what you’re looking for. Keep it clear, keep it respectful.</p>
+      </div>
+      <form className="request-form" onSubmit={submit}>
+        <div className="form-section">
+          <div className="section-label">The basics</div>
+          <div className="field-grid">
+            <Field label="What are you looking for?" required>
+              <select required value={form.lookingFor} onChange={e => update("lookingFor", e.target.value)}>
+                <option value="">Select one</option>
+                {["FWB", "Fuckmate", "Hookup", "One-night", "Casual Dating", "Other"].map(x => <option key={x}>{x}</option>)}
+              </select>
+            </Field>
+            <Field label="Your gender" required>
+              <select required value={form.gender} onChange={e => update("gender", e.target.value)}>
+                <option value="">Select one</option>
+                {["Man", "Woman", "Non-binary", "Prefer not to say"].map(x => <option key={x}>{x}</option>)}
+              </select>
+            </Field>
+            <Field label="Preferred gender" required>
+              <select required value={form.preferredGender} onChange={e => update("preferredGender", e.target.value)}>
+                <option value="">Select one</option>
+                {["Men", "Women", "Any", "Non-binary", "No preference"].map(x => <option key={x}>{x}</option>)}
+              </select>
+            </Field>
+            <Field label="Your age" required>
+              <input required type="number" min="18" max="100" placeholder="18+" value={form.age} onChange={e => update("age", e.target.value)} />
+            </Field>
+            <Field label="Minimum age you are looking for" required>
+              <input required type="number" min="18" max="100" placeholder="18" value={form.desiredAgeMin} onChange={e => update("desiredAgeMin", e.target.value)} />
+            </Field>
+            <Field label="Maximum age you are looking for" required>
+              <input required type="number" min="18" max="100" placeholder="100" value={form.desiredAgeMax} onChange={e => update("desiredAgeMax", e.target.value)} />
+            </Field>
+            <Field label="State and area" required wide>
+              <input required maxLength={80} placeholder="e.g. Lagos, Ajah" value={form.location} onChange={e => update("location", e.target.value)} />
+            </Field>
+            <p className="field-note field-grid-note">Enter your state and area/neighborhood only. Do not include your street or home address.</p>
+          </div>
+        </div>
+        <div className="form-section">
+          <div className="section-label">Your profile</div>
+          <Field label="What I offer" required>
+            <textarea required maxLength={500} rows={4} placeholder="Describe what you offer in a respectful, clear way." value={form.offers} onChange={e => update("offers", e.target.value)} />
+            <span className="counter">{form.offers.length}/500</span>
+          </Field>
+          <Field label="More about me">
+            <textarea maxLength={300} rows={4} placeholder="What else should someone know before they reach out?" value={form.description} onChange={e => update("description", e.target.value)} />
+            <span className="counter">{form.description.length}/300</span>
+          </Field>
+        </div>
+        <div className="form-section">
+          <div className="section-label">Private contact details</div>
+          <Field label="WhatsApp number" required>
+            <input required type="tel" minLength={7} maxLength={30} placeholder="Visible only to the administrator" value={form.whatsapp} onChange={e => update("whatsapp", e.target.value)} />
+          </Field>
+          <p className="field-note"><LockKeyhole size={14} /> Your number is private and is never included in public listings.</p>
+          <Field label="Photos" required>
+            <input key={photoInputKey} multiple required type="file" accept="image/jpeg,image/png,image/webp" onChange={event => setPhotos(Array.from(event.currentTarget.files ?? []))} />
+          </Field>
+          <p className="field-note">Select {MIN_REQUEST_PHOTOS}–{MAX_REQUEST_PHOTOS} JPEG, PNG, or WebP photos, up to 4 MB each. Previews are shown here; submitted photos stay private and only the administrator can view them.</p>
+          {photoPreviews.length > 0 && <div className="photo-preview-grid">{photoPreviews.map((preview, index) => <figure key={`${preview.file.name}-${preview.file.lastModified}-${index}`}><img src={preview.url} alt={`Selected photo ${index + 1} preview`} /><figcaption>Photo {index + 1}</figcaption></figure>)}</div>}
+          <label className="privacy-consent">
+            <input required type="checkbox" checked={privacyConfirmed} onChange={e => setPrivacyConfirmed(e.target.checked)} />
+            <span>I agree that the administrator can review my photos and phone number. If approved, my age, desired age range, gender, preference, state and area, offer, and description may appear on my public profile. My photos, phone number, and street/home address will not be public.</span>
+          </label>
+        </div>
+        {error && <div className="form-error" role="alert">{error}</div>}
+        <button disabled={busy} className="btn btn-primary submit-btn" type="submit">{busy ? "Sending…" : "Send my request"} <ArrowRight size={18} /></button>
+        <p className="form-disclaimer">By submitting, you confirm you are 18+ and agree to respectful, consensual communication.</p>
+      </form>
+    </main>
+  );
 }
 function Field({ label, required, wide, children }: { label: string; required?: boolean; wide?: boolean; children: React.ReactNode }) { return <label className={`field ${wide ? "wide" : ""}`}><span>{label}{required && <b>*</b>}</span><div className="input-wrap">{children}<ChevronDown size={16} className="select-chevron" /></div></label>; }
 
@@ -162,7 +243,53 @@ function BrowseView() {
     return () => { active = false; };
   }, []);
 
-  return <main className="content-page browse-page"><div className="page-intro"><div className="section-label">03 / Available now</div><h1>Find your<br /><em>kind of casual.</em></h1><p>Only approved profiles appear here. Photos and personal phone numbers remain private.</p></div><div className="listing-head"><span>{loading ? "Loading requests…" : `Showing ${listings.length} approved requests`}</span><span><span className="live-dot" /> Reviewed by PapiConnect</span></div>{error && <div className="form-error" role="alert">{error}</div>}{!loading && !error && listings.length === 0 && <p className="browse-empty">No approved requests yet. Check back later.</p>}<div className="listings">{listings.map(item => <article className="listing" key={item.id}><div className="listing-top"><span className="listing-tag">{item.lookingFor}</span><span className="listing-age">Age {item.age}</span></div><div className="listing-main"><div><h2>{item.gender} <span>→</span> {item.preferredGender}</h2><p className="location">{item.location}</p></div></div><details className="listing-profile"><summary>Open full profile</summary><div className="listing-profile-content"><p><strong>Age:</strong> {item.age}{item.desiredAge ? ` · Looking for age ${item.desiredAge}` : " · Age preference not provided"}</p><p><strong>State and area:</strong> {item.location}</p><h3>What I offer</h3><p>{item.offers || "Not provided"}</p>{item.description && <><h3>More about me</h3><p className="listing-description">{item.description}</p></>}</div></details><a className="btn btn-primary listing-apply" href={getApplicationUrl(item.id)} target="_blank" rel="noopener noreferrer">Apply for this request <ArrowRight size={17} /></a><p className="listing-contact-note"><LockKeyhole size={14} /> Photos and personal phone numbers are private.</p></article>)}</div><div className="browse-note"><ShieldCheck size={17} /><p>Public profiles show state and area only—not street addresses, photos, or personal phone numbers. Always meet in public first and trust your instincts.</p></div></main>;
+  return (
+    <main className="content-page browse-page">
+      <div className="page-intro">
+        <div className="section-label">03 / Available now</div>
+        <h1>Find your<br /><em>kind of casual.</em></h1>
+        <p>Only approved profiles appear here. Photos and personal phone numbers remain private.</p>
+      </div>
+      <div className="listing-head">
+        <span>{loading ? "Loading requests…" : `Showing ${listings.length} approved requests`}</span>
+        <span><span className="live-dot" /> Reviewed by PapiConnect</span>
+      </div>
+      {error && <div className="form-error" role="alert">{error}</div>}
+      {!loading && !error && listings.length === 0 && <p className="browse-empty">No approved requests yet. Check back later.</p>}
+      <div className="listings">
+        {listings.map(item => (
+          <article className="listing" key={item.id}>
+            <div className="listing-top">
+              <span className="listing-tag">{item.lookingFor}</span>
+              <span className="listing-age">Age {item.age}</span>
+            </div>
+            <div className="listing-main">
+              <div>
+                <h2>{item.gender} <span>→</span> {item.preferredGender}</h2>
+                <p className="location">{item.location}</p>
+              </div>
+            </div>
+            <details className="listing-profile">
+              <summary>Open full profile</summary>
+              <div className="listing-profile-content">
+                <p><strong>Age:</strong> {item.age} · {formatDesiredAgeRange(item.desiredAgeMin, item.desiredAgeMax)}</p>
+                <p><strong>State and area:</strong> {item.location}</p>
+                <h3>What I offer</h3>
+                <p>{item.offers || "Not provided"}</p>
+                {item.description && <><h3>More about me</h3><p className="listing-description">{item.description}</p></>}
+              </div>
+            </details>
+            <a className="btn btn-primary listing-apply" href={getApplicationUrl(item.id)} target="_blank" rel="noopener noreferrer">Apply for this request <ArrowRight size={17} /></a>
+            <p className="listing-contact-note"><LockKeyhole size={14} /> Photos and personal phone numbers are private.</p>
+          </article>
+        ))}
+      </div>
+      <div className="browse-note">
+        <ShieldCheck size={17} />
+        <p>Public profiles show state and area only—not street addresses, photos, or personal phone numbers. Always meet in public first and trust your instincts.</p>
+      </div>
+    </main>
+  );
 }
 
 function InfoView({ type }: { type: "terms" | "privacy" }) { return <main className="content-page info-page"><div className="page-intro"><div className="section-label">PapiConnect / {type}</div><h1>{type === "terms" ? "Keep it respectful." : "Your privacy matters."}</h1><p>{type === "terms" ? "A few simple rules for a better experience." : "We keep the public side simple and your details private."}</p></div><div className="info-copy"><h2>{type === "terms" ? "Adults only, always" : "What we collect"}</h2><p>PapiConnect is for adults aged 18 and over. Be honest about your age, communicate clearly, respect boundaries, and never pressure anyone. Do not use the platform for harassment, scams, or illegal activity.</p><h2>{type === "terms" ? "Use your judgment" : "What stays private"}</h2><p>Photos and personal phone numbers submitted with a request are stored privately and can only be viewed by the authenticated administrator. If approved, a profile can show the person's age, desired age, gender, preference, state and area, offer, and description. Do not enter a street or home address. Requests are retained until an administrator deletes them.</p></div></main> }

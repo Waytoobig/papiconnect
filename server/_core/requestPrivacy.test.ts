@@ -10,7 +10,9 @@ describe("public request privacy", () => {
       gender: "Woman",
       preferredGender: "Men",
       age: 30,
-      desiredAge: 35,
+      desiredAge: null,
+      desiredAgeMin: 25,
+      desiredAgeMax: 40,
       location: "Abuja",
       offers: "Good company and conversation",
       description: "A short introduction",
@@ -30,7 +32,8 @@ describe("public request privacy", () => {
       gender: "Woman",
       preferredGender: "Men",
       age: 30,
-      desiredAge: 35,
+      desiredAgeMin: 25,
+      desiredAgeMax: 40,
       location: "Abuja",
       offers: "Good company and conversation",
       description: "A short introduction",
@@ -38,6 +41,26 @@ describe("public request privacy", () => {
     });
     expect(publicListing).not.toHaveProperty("phone");
     expect(publicListing).not.toHaveProperty("photoData");
+  });
+
+  it("uses an existing single desired age for legacy requests", () => {
+    const listing = toPublicRequest({
+      id: 2,
+      lookingFor: "Casual Dating",
+      gender: "Woman",
+      preferredGender: "Men",
+      age: 30,
+      desiredAge: 35,
+      desiredAgeMin: null,
+      desiredAgeMax: null,
+      location: "Abuja",
+      offers: null,
+      description: "",
+      createdAt: new Date("2026-01-01T00:00:00.000Z"),
+    });
+
+    expect(listing.desiredAgeMin).toBe(35);
+    expect(listing.desiredAgeMax).toBe(35);
   });
 
   it("accepts supported image signatures and rejects mismatched or unsupported files", () => {
