@@ -3,7 +3,16 @@ import { MAX_REQUEST_PHOTO_BYTES, MAX_REQUEST_PHOTOS, MIN_REQUEST_PHOTOS } from 
 
 export type PublicRequestRecord = Pick<
   RequestRecord,
-  "id" | "lookingFor" | "gender" | "preferredGender" | "age" | "location" | "description" | "createdAt"
+  | "id"
+  | "lookingFor"
+  | "gender"
+  | "preferredGender"
+  | "age"
+  | "desiredAge"
+  | "location"
+  | "offers"
+  | "description"
+  | "createdAt"
 >;
 
 export const SUPPORTED_PHOTO_TYPES = ["image/jpeg", "image/png", "image/webp"] as const;
@@ -21,7 +30,9 @@ export function toPublicRequest(record: PublicRequestRecord) {
     gender: record.gender,
     preferredGender: record.preferredGender,
     age: record.age,
+    desiredAge: record.desiredAge,
     location: record.location,
+    offers: record.offers,
     description: record.description,
     createdAt: record.createdAt,
   };

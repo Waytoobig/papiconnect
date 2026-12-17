@@ -22,6 +22,13 @@
       "when": 1797504545230,
       "tag": "0002_add_multiple_request_photos",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "5",
+      "when": 1797506998392,
+      "tag": "0003_add_profile_details",
+      "breakpoints": true
     }
   ]
 }

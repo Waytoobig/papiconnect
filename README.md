@@ -21,9 +21,9 @@ Set `PAPICONNECT_ADMIN_EMAIL`, `PAPICONNECT_ADMIN_PASSWORD` (at least 16 charact
 
 Keep `DATABASE_URL` set to a MySQL-compatible database. On startup, the app applies checked-in migrations automatically when this variable is configured.
 
-The request form requires a phone number and 2–5 JPEG, PNG, or WebP photos (up to 4 MB each), and records consent. Selected photos are previewed before submission. Only authenticated admin API routes return those private fields or photos. The public browse page receives only approved profile details and never receives photos or phone numbers.
+The request form asks for the applicant's age, desired age, state and area, and what they offer. Applicants should enter a state and area (for example, Lagos, Ajah), not a street or home address. It also requires a private phone number and 2–5 JPEG, PNG, or WebP photos (up to 4 MB each), and records consent. Selected photos are previewed before submission. Only authenticated admin API routes return private phone numbers or photos.
 
-Admins can approve, reject, or permanently delete requests. Approval publishes only the non-private profile details listed in the form's consent text.
+Admins can approve, reject, or permanently delete requests. Approval publishes the profile details listed in the consent text; public profiles can be expanded, and their application buttons open a WhatsApp chat with Papi. A site-wide support link opens the same WhatsApp contact.
 
 The deployment uses `pnpm build` and `pnpm start`; Render supplies the listening `PORT`.
 
