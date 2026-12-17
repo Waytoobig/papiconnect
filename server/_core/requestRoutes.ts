@@ -2,6 +2,7 @@ import multer from "multer";
 import { z } from "zod";
 import type { Express, NextFunction, Request, Response } from "express";
 import * as db from "../db";
+import { MAX_REQUEST_PHOTOS, MAX_REQUEST_PHOTO_BYTES, MIN_REQUEST_PHOTOS } from "../../shared/const";
 import {
   clearAdminSessionCookie,
   createAdminSession,
@@ -10,7 +11,7 @@ import {
   setAdminSessionCookie,
   verifyAdminCredentials,
 } from "./adminAuth";
-import { isSupportedPhoto, isSupportedPhotoType, toPublicRequest } from "./requestPrivacy";
+import { isSupportedPhoto, isSupportedPhotoType, isValidRequestPhotos, toPublicRequest } from "./requestPrivacy";
 
 const requestSchema = z.object({
   lookingFor: z.enum(["FWB", "Fuckmate", "Hookup", "One-night", "Casual Dating", "Other"]),
@@ -34,13 +35,18 @@ const adminStatusSchema = z.object({
 
 const requestRateLimits = new Map<string, number[]>();
 const adminLoginAttempts = new Map<string, { count: number; resetAt: number }>();
-const MAX_PHOTO_BYTES = 4 * 1024 * 1024;
 const REQUEST_WINDOW_MS = 60 * 60 * 1000;
 const ADMIN_LOGIN_WINDOW_MS = 15 * 60 * 1000;
 
 const photoUpload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: MAX_PHOTO_BYTES, fieldSize: 1024, fields: 8, files: 1, parts: 9 },
+  limits: {
+    fileSize: MAX_REQUEST_PHOTO_BYTES,
+    fieldSize: 1024,
+    fields: 8,
+    files: MAX_REQUEST_PHOTOS,
+    parts: 8 + MAX_REQUEST_PHOTOS,
+  },
   fileFilter: (_req, file, callback) => {
     if (isSupportedPhotoType(file.mimetype)) {
       callback(null, true);
@@ -99,16 +105,20 @@ function databaseUnavailable(res: Response, error: unknown): void {
 }
 
 function handlePhotoUpload(req: Request, res: Response, next: NextFunction): void {
-  photoUpload.single("photo")(req, res, error => {
+  photoUpload.array("photos", MAX_REQUEST_PHOTOS)(req, res, error => {
     if (!error) {
       next();
       return;
     }
     if (error instanceof multer.MulterError && error.code === "LIMIT_FILE_SIZE") {
-      res.status(413).json({ error: "Photo must be 4 MB or smaller." });
+      res.status(413).json({ error: "Each photo must be 4 MB or smaller." });
       return;
     }
-    res.status(400).json({ error: "Upload a JPEG, PNG, or WebP photo." });
+    if (error instanceof multer.MulterError && error.code === "LIMIT_UNEXPECTED_FILE") {
+      res.status(400).json({ error: `Upload no more than ${MAX_REQUEST_PHOTOS} photos.` });
+      return;
+    }
+    res.status(400).json({ error: `Upload ${MIN_REQUEST_PHOTOS} to ${MAX_REQUEST_PHOTOS} JPEG, PNG, or WebP photos.` });
   });
 }
 
@@ -116,6 +126,12 @@ function getRequestId(value: string): number | undefined {
   if (!/^[1-9]\d{0,9}$/.test(value)) return undefined;
   const id = Number(value);
   return Number.isSafeInteger(id) ? id : undefined;
+}
+
+function getPhotoIndex(value: string): number | undefined {
+  if (!/^(0|[1-9]\d*)$/.test(value)) return undefined;
+  const index = Number(value);
+  return Number.isSafeInteger(index) && index < MAX_REQUEST_PHOTOS ? index : undefined;
 }
 
 export function registerRequestRoutes(app: Express): void {
@@ -135,26 +151,33 @@ export function registerRequestRoutes(app: Express): void {
 
   app.post("/api/requests", enforceRequestRateLimit, handlePhotoUpload, async (req, res) => {
     const parsed = requestSchema.safeParse(req.body);
-    if (!parsed.success || !req.file || !isSupportedPhoto(req.file.buffer, req.file.mimetype)) {
-      res.status(400).json({ error: "Complete all required fields and upload a valid photo." });
+    const photos = Array.isArray(req.files) ? req.files : [];
+    if (!parsed.success || !isValidRequestPhotos(photos)) {
+      res.status(400).json({
+        error: `Complete all required fields and upload ${MIN_REQUEST_PHOTOS} to ${MAX_REQUEST_PHOTOS} valid photos.`,
+      });
       return;
     }
 
     const data = parsed.data;
     try {
-      await db.createRequest({
-        lookingFor: data.lookingFor,
-        gender: clean(data.gender),
-        preferredGender: clean(data.preferredGender),
-        age: data.age,
-        location: clean(data.location),
-        description: clean(data.description),
-        phone: clean(data.whatsapp),
-        photoData: req.file.buffer.toString("base64"),
-        photoMimeType: req.file.mimetype,
-        privacyConsentAt: new Date(),
-        status: "pending",
-      });
+      await db.createRequest(
+        {
+          lookingFor: data.lookingFor,
+          gender: clean(data.gender),
+          preferredGender: clean(data.preferredGender),
+          age: data.age,
+          location: clean(data.location),
+          description: clean(data.description),
+          phone: clean(data.whatsapp),
+          privacyConsentAt: new Date(),
+          status: "pending",
+        },
+        photos.map(photo => ({
+          photoData: photo.buffer.toString("base64"),
+          photoMimeType: photo.mimetype,
+        })),
+      );
       res.status(201).json({ ok: true });
     } catch (error) {
       databaseUnavailable(res, error);
@@ -212,7 +235,7 @@ export function registerRequestRoutes(app: Express): void {
     }
   });
 
-  app.get("/api/admin/requests/:id/photo", requireAdmin, async (req, res) => {
+  async function sendRequestPhoto(req: Request, res: Response, photoIndex: number): Promise<void> {
     const id = getRequestId(req.params.id);
     if (!id) {
       res.status(400).json({ error: "Invalid request ID." });
@@ -220,7 +243,7 @@ export function registerRequestRoutes(app: Express): void {
     }
 
     try {
-      const photo = await db.getRequestPhoto(id);
+      const photo = await db.getRequestPhoto(id, photoIndex);
       if (!photo) {
         res.status(404).json({ error: "Photo not found." });
         return;
@@ -238,6 +261,16 @@ export function registerRequestRoutes(app: Express): void {
     } catch (error) {
       databaseUnavailable(res, error);
     }
+  }
+
+  app.get("/api/admin/requests/:id/photo", requireAdmin, (req, res) => sendRequestPhoto(req, res, 0));
+  app.get("/api/admin/requests/:id/photos/:index", requireAdmin, (req, res) => {
+    const photoIndex = getPhotoIndex(req.params.index);
+    if (photoIndex === undefined) {
+      res.status(400).json({ error: "Invalid photo index." });
+      return;
+    }
+    void sendRequestPhoto(req, res, photoIndex);
   });
 
   app.put("/api/admin/requests/:id/status", requireAdmin, async (req, res) => {

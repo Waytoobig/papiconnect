@@ -1,4 +1,5 @@
 import type { RequestRecord } from "../../drizzle/schema";
+import { MAX_REQUEST_PHOTO_BYTES, MAX_REQUEST_PHOTOS, MIN_REQUEST_PHOTOS } from "../../shared/const";
 
 export type PublicRequestRecord = Pick<
   RequestRecord,
@@ -7,6 +8,7 @@ export type PublicRequestRecord = Pick<
 
 export const SUPPORTED_PHOTO_TYPES = ["image/jpeg", "image/png", "image/webp"] as const;
 export type SupportedPhotoType = (typeof SUPPORTED_PHOTO_TYPES)[number];
+export type UploadedRequestPhoto = { buffer: Buffer; mimetype: string };
 
 export function isSupportedPhotoType(mimeType: string): mimeType is SupportedPhotoType {
   return SUPPORTED_PHOTO_TYPES.some(type => type === mimeType);
@@ -43,4 +45,16 @@ export function isSupportedPhoto(
       data.toString("ascii", 8, 12) === "WEBP";
   }
   return false;
+}
+
+export function isValidRequestPhotos(files: readonly UploadedRequestPhoto[]): boolean {
+  return (
+    files.length >= MIN_REQUEST_PHOTOS &&
+    files.length <= MAX_REQUEST_PHOTOS &&
+    files.every(
+      file =>
+        file.buffer.length <= MAX_REQUEST_PHOTO_BYTES &&
+        isSupportedPhoto(file.buffer, file.mimetype),
+    )
+  );
 }

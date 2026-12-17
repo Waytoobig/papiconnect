@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { isSupportedPhoto, toPublicRequest, type PublicRequestRecord } from "./requestPrivacy";
+import { MAX_REQUEST_PHOTO_BYTES, MAX_REQUEST_PHOTOS, MIN_REQUEST_PHOTOS } from "../../shared/const";
+import { isSupportedPhoto, isValidRequestPhotos, toPublicRequest, type PublicRequestRecord } from "./requestPrivacy";
 
 describe("public request privacy", () => {
   it("only returns approved listing fields, not private contact or photo data", () => {
@@ -45,5 +46,20 @@ describe("public request privacy", () => {
     expect(isSupportedPhoto(webp, "image/webp")).toBe(true);
     expect(isSupportedPhoto(png, "image/jpeg")).toBe(false);
     expect(isSupportedPhoto(Buffer.from("<svg/>"), "image/svg+xml")).toBe(false);
+  });
+
+  it("requires two to five valid photos per request", () => {
+    const photo = { buffer: Buffer.from([0xff, 0xd8, 0xff]), mimetype: "image/jpeg" };
+
+    expect(isValidRequestPhotos([photo])).toBe(false);
+    expect(isValidRequestPhotos(Array(MIN_REQUEST_PHOTOS).fill(photo))).toBe(true);
+    expect(isValidRequestPhotos(Array(MAX_REQUEST_PHOTOS).fill(photo))).toBe(true);
+    expect(isValidRequestPhotos(Array(MAX_REQUEST_PHOTOS + 1).fill(photo))).toBe(false);
+    expect(
+      isValidRequestPhotos([
+        photo,
+        { buffer: Buffer.alloc(MAX_REQUEST_PHOTO_BYTES + 1), mimetype: "image/jpeg" },
+      ]),
+    ).toBe(false);
   });
 });

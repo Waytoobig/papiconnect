@@ -1,9 +1,9 @@
-import { and, desc, eq, isNull } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, isNull } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/mysql2";
 import { migrate } from "drizzle-orm/mysql2/migrator";
 import mysql from "mysql2/promise";
 import path from "path";
-import { InsertRequest, InsertUser, requests, users } from "../drizzle/schema";
+import { InsertRequest, InsertRequestPhoto, InsertUser, requestPhotos, requests, users } from "../drizzle/schema";
 import { ENV } from './_core/env';
 
 // The managed database closes a connection after about 340 seconds without
@@ -227,9 +227,15 @@ async function getRequiredDb() {
   return db;
 }
 
-export async function createRequest(request: InsertRequest): Promise<void> {
+export async function createRequest(
+  request: InsertRequest,
+  photos: Pick<InsertRequestPhoto, "photoData" | "photoMimeType">[],
+): Promise<void> {
   const db = await getRequiredDb();
-  await db.insert(requests).values(request);
+  await db.transaction(async tx => {
+    const [{ id: requestId }] = await tx.insert(requests).values(request).$returningId();
+    await tx.insert(requestPhotos).values(photos.map(photo => ({ ...photo, requestId })));
+  });
 }
 
 export async function listApprovedRequests() {
@@ -253,7 +259,7 @@ export async function listApprovedRequests() {
 
 export async function listRequestsForAdmin() {
   const db = await getRequiredDb();
-  return db
+  const records = await db
     .select({
       id: requests.id,
       lookingFor: requests.lookingFor,
@@ -270,15 +276,29 @@ export async function listRequestsForAdmin() {
     .from(requests)
     .orderBy(desc(requests.createdAt))
     .limit(200);
+  if (records.length === 0) return [];
+
+  const photoCounts = await db
+    .select({ requestId: requestPhotos.requestId, count: count() })
+    .from(requestPhotos)
+    .where(inArray(requestPhotos.requestId, records.map(record => record.id)))
+    .groupBy(requestPhotos.requestId);
+  const countsByRequestId = new Map(photoCounts.map(row => [row.requestId, row.count]));
+  return records.map(record => ({
+    ...record,
+    photoCount: countsByRequestId.get(record.id) ?? 0,
+  }));
 }
 
-export async function getRequestPhoto(id: number) {
+export async function getRequestPhoto(id: number, photoIndex: number) {
   const db = await getRequiredDb();
   const [record] = await db
-    .select({ photoData: requests.photoData, photoMimeType: requests.photoMimeType })
-    .from(requests)
-    .where(eq(requests.id, id))
-    .limit(1);
+    .select({ photoData: requestPhotos.photoData, photoMimeType: requestPhotos.photoMimeType })
+    .from(requestPhotos)
+    .where(eq(requestPhotos.requestId, id))
+    .orderBy(asc(requestPhotos.id))
+    .limit(1)
+    .offset(photoIndex);
   return record;
 }
 

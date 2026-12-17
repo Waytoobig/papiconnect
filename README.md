@@ -21,7 +21,7 @@ Set `PAPICONNECT_ADMIN_EMAIL`, `PAPICONNECT_ADMIN_PASSWORD` (at least 16 charact
 
 Keep `DATABASE_URL` set to a MySQL-compatible database. On startup, the app applies checked-in migrations automatically when this variable is configured.
 
-The request form requires a phone number and a JPEG, PNG, or WebP photo up to 4 MB, and records consent. Only authenticated admin API routes return those private fields or the photo. The public browse page receives only approved profile details and never receives photos or phone numbers.
+The request form requires a phone number and 2–5 JPEG, PNG, or WebP photos (up to 4 MB each), and records consent. Selected photos are previewed before submission. Only authenticated admin API routes return those private fields or photos. The public browse page receives only approved profile details and never receives photos or phone numbers.
 
 Admins can approve, reject, or permanently delete requests. Approval publishes only the non-private profile details listed in the form's consent text.
 

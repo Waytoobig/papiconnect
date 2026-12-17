@@ -1,4 +1,4 @@
-import { int, mediumtext, mysqlEnum, mysqlTable, text, timestamp, varchar } from "drizzle-orm/mysql-core";
+import { index, int, mediumtext, mysqlEnum, mysqlTable, text, timestamp, varchar } from "drizzle-orm/mysql-core";
 
 /**
  * Core user table backing auth flow.
@@ -33,15 +33,29 @@ export const requests = mysqlTable("requests", {
   location: varchar("location", { length: 80 }).notNull(),
   description: text("description").notNull(),
   phone: varchar("phone", { length: 30 }).notNull(),
-  photoData: mediumtext("photoData").notNull(),
-  photoMimeType: varchar("photoMimeType", { length: 32 }).notNull(),
   privacyConsentAt: timestamp("privacyConsentAt").notNull(),
   status: mysqlEnum("status", ["pending", "approved", "rejected"]).default("pending").notNull(),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
   reviewedAt: timestamp("reviewedAt"),
 });
 
+export const requestPhotos = mysqlTable(
+  "request_photos",
+  {
+    id: int("id").autoincrement().primaryKey(),
+    requestId: int("requestId")
+      .notNull()
+      .references(() => requests.id, { onDelete: "cascade" }),
+    photoData: mediumtext("photoData").notNull(),
+    photoMimeType: varchar("photoMimeType", { length: 32 }).notNull(),
+    createdAt: timestamp("createdAt").defaultNow().notNull(),
+  },
+  table => [index("request_photos_request_id_idx").on(table.requestId)],
+);
+
 export type User = typeof users.$inferSelect;
 export type InsertUser = typeof users.$inferInsert;
 export type RequestRecord = typeof requests.$inferSelect;
 export type InsertRequest = typeof requests.$inferInsert;
+export type RequestPhotoRecord = typeof requestPhotos.$inferSelect;
+export type InsertRequestPhoto = typeof requestPhotos.$inferInsert;
