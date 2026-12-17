@@ -7,11 +7,39 @@ type FormState = { lookingFor: string; gender: string; preferredGender: string; 
 type PublicListing = { id: number; lookingFor: string; gender: string; preferredGender: string; age: number; desiredAge: number | null; location: string; offers: string | null; description: string };
 
 const PAPICONNECT_WHATSAPP_URL = "https://wa.me/2349024183050";
+const PHOTO_COMPRESSION_THRESHOLD_BYTES = 1_500_000;
+const MAX_UPLOAD_IMAGE_DIMENSION = 1600;
 const initialForm: FormState = { lookingFor: "", gender: "", preferredGender: "", age: "", desiredAge: "", location: "", offers: "", description: "", whatsapp: "" };
 
 function getApplicationUrl(requestId: number): string {
   const message = `Hi Papi, I would like to apply for request #${requestId}.`;
   return `${PAPICONNECT_WHATSAPP_URL}?text=${encodeURIComponent(message)}`;
+}
+
+async function preparePhotoForUpload(photo: File): Promise<File> {
+  if (photo.size <= PHOTO_COMPRESSION_THRESHOLD_BYTES || typeof createImageBitmap !== "function") return photo;
+
+  const bitmap = await createImageBitmap(photo);
+  try {
+    const scale = Math.min(1, MAX_UPLOAD_IMAGE_DIMENSION / Math.max(bitmap.width, bitmap.height));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("Could not prepare a photo for upload.");
+    context.fillStyle = "#fff";
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+
+    const compressed = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, "image/jpeg", 0.82));
+    if (!compressed) throw new Error("Could not prepare a photo for upload.");
+    if (compressed.size >= photo.size) return photo;
+
+    const name = photo.name.replace(/\.[^.]+$/, "");
+    return new File([compressed], `${name}.jpg`, { type: "image/jpeg", lastModified: photo.lastModified });
+  } finally {
+    bitmap.close();
+  }
 }
 
 function AgeGate({ onEnter }: { onEnter: () => void }) {
@@ -72,13 +100,21 @@ function RequestView() {
       return;
     }
 
-    const body = new FormData();
-    Object.entries(form).forEach(([key, value]) => body.append(key, value));
-    photos.forEach(photo => body.append("photos", photo));
-    body.append("privacyConsent", "yes");
+    const controller = new AbortController();
+    let timeoutId: number | undefined;
     setBusy(true);
     try {
-      const response = await fetch("/api/requests", { method: "POST", body });
+      const preparedPhotos: File[] = [];
+      for (let index = 0; index < photos.length; index++) {
+        preparedPhotos.push(await preparePhotoForUpload(photos[index]));
+      }
+
+      const body = new FormData();
+      Object.entries(form).forEach(([key, value]) => body.append(key, value));
+      preparedPhotos.forEach(photo => body.append("photos", photo));
+      body.append("privacyConsent", "yes");
+      timeoutId = window.setTimeout(() => controller.abort(), 90_000);
+      const response = await fetch("/api/requests", { method: "POST", body, signal: controller.signal });
       const result = await response.json() as { error?: string };
       if (!response.ok) throw new Error(result.error || "Request could not be sent.");
       setSuccess(true);
@@ -87,8 +123,11 @@ function RequestView() {
       setPhotoInputKey(key => key + 1);
       setPrivacyConfirmed(false);
     } catch (submitError) {
-      setError(submitError instanceof Error ? submitError.message : "Request could not be sent.");
+      setError(controller.signal.aborted
+        ? "The upload timed out. Your request may still have arrived; check with Papi before submitting again to avoid duplicates."
+        : submitError instanceof Error ? submitError.message : "Request could not be sent.");
     } finally {
+      if (timeoutId !== undefined) window.clearTimeout(timeoutId);
       setBusy(false);
     }
   }

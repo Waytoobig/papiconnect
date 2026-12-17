@@ -12,6 +12,7 @@ import {
   verifyAdminCredentials,
 } from "./adminAuth";
 import { isSupportedPhoto, isSupportedPhotoType, isValidRequestPhotos, toPublicRequest } from "./requestPrivacy";
+import { createSuccessfulRequestLimiter } from "./requestRateLimit";
 
 const requestSchema = z.object({
   lookingFor: z.enum(["FWB", "Fuckmate", "Hookup", "One-night", "Casual Dating", "Other"]),
@@ -35,19 +36,20 @@ const adminStatusSchema = z.object({
   status: z.enum(["approved", "rejected"]),
 });
 
-const requestRateLimits = new Map<string, number[]>();
 const adminLoginAttempts = new Map<string, { count: number; resetAt: number }>();
 const REQUEST_WINDOW_MS = 60 * 60 * 1000;
 const ADMIN_LOGIN_WINDOW_MS = 15 * 60 * 1000;
+const requestLimiter = createSuccessfulRequestLimiter(3, REQUEST_WINDOW_MS);
+const MAX_REQUEST_FIELDS = Object.keys(requestSchema.shape).length;
 
 const photoUpload = multer({
   storage: multer.memoryStorage(),
   limits: {
     fileSize: MAX_REQUEST_PHOTO_BYTES,
     fieldSize: 1024,
-    fields: 8,
+    fields: MAX_REQUEST_FIELDS,
     files: MAX_REQUEST_PHOTOS,
-    parts: 8 + MAX_REQUEST_PHOTOS,
+    parts: MAX_REQUEST_FIELDS + MAX_REQUEST_PHOTOS,
   },
   fileFilter: (_req, file, callback) => {
     if (isSupportedPhotoType(file.mimetype)) {
@@ -66,19 +68,9 @@ function getClientKey(req: Request): string {
   return req.ip || req.socket.remoteAddress || "unknown";
 }
 
-function isRequestRateLimited(key: string, now: number): boolean {
-  const recent = (requestRateLimits.get(key) ?? []).filter(time => now - time < REQUEST_WINDOW_MS);
-  if (recent.length >= 3) {
-    requestRateLimits.set(key, recent);
-    return true;
-  }
-  requestRateLimits.set(key, [...recent, now]);
-  return false;
-}
-
 function enforceRequestRateLimit(req: Request, res: Response, next: NextFunction): void {
-  if (isRequestRateLimited(getClientKey(req), Date.now())) {
-    res.status(429).json({ error: "Too many requests. Please try again later." });
+  if (requestLimiter.isLimited(getClientKey(req), Date.now())) {
+    res.status(429).json({ error: "Three requests from this network were received in the last hour. Please try again later." });
     return;
   }
   next();
@@ -182,6 +174,7 @@ export function registerRequestRoutes(app: Express): void {
           photoMimeType: photo.mimetype,
         })),
       );
+      requestLimiter.recordSuccess(getClientKey(req), Date.now());
       res.status(201).json({ ok: true });
     } catch (error) {
       databaseUnavailable(res, error);
