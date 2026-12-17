@@ -1,4 +1,4 @@
-import { int, mysqlEnum, mysqlTable, text, timestamp, varchar } from "drizzle-orm/mysql-core";
+import { int, mediumtext, mysqlEnum, mysqlTable, text, timestamp, varchar } from "drizzle-orm/mysql-core";
 
 /**
  * Core user table backing auth flow.
@@ -24,7 +24,24 @@ export const users = mysqlTable("users", {
   lastSignedIn: timestamp("lastSignedIn").defaultNow().notNull(),
 });
 
+export const requests = mysqlTable("requests", {
+  id: int("id").autoincrement().primaryKey(),
+  lookingFor: varchar("lookingFor", { length: 40 }).notNull(),
+  gender: varchar("gender", { length: 40 }).notNull(),
+  preferredGender: varchar("preferredGender", { length: 40 }).notNull(),
+  age: int("age").notNull(),
+  location: varchar("location", { length: 80 }).notNull(),
+  description: text("description").notNull(),
+  phone: varchar("phone", { length: 30 }).notNull(),
+  photoData: mediumtext("photoData").notNull(),
+  photoMimeType: varchar("photoMimeType", { length: 32 }).notNull(),
+  privacyConsentAt: timestamp("privacyConsentAt").notNull(),
+  status: mysqlEnum("status", ["pending", "approved", "rejected"]).default("pending").notNull(),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+  reviewedAt: timestamp("reviewedAt"),
+});
+
 export type User = typeof users.$inferSelect;
 export type InsertUser = typeof users.$inferInsert;
-
-// TODO: Add your tables here
+export type RequestRecord = typeof requests.$inferSelect;
+export type InsertRequest = typeof requests.$inferInsert;

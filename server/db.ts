@@ -1,7 +1,9 @@
-import { and, eq, isNull } from "drizzle-orm";
+import { and, desc, eq, isNull } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/mysql2";
+import { migrate } from "drizzle-orm/mysql2/migrator";
 import mysql from "mysql2/promise";
-import { InsertUser, users } from "../drizzle/schema";
+import path from "path";
+import { InsertRequest, InsertUser, requests, users } from "../drizzle/schema";
 import { ENV } from './_core/env';
 
 // The managed database closes a connection after about 340 seconds without
@@ -61,6 +63,13 @@ export async function getDb() {
     }
   }
   return _db;
+}
+
+export async function migrateDbIfConfigured(): Promise<void> {
+  if (!process.env.DATABASE_URL) return;
+  const db = await getDb();
+  if (!db) throw new Error("DATABASE_URL is configured but the database could not be initialized");
+  await migrate(db, { migrationsFolder: path.resolve(process.cwd(), "drizzle") });
 }
 
 function getAffectedRows(result: unknown): number {
@@ -212,4 +221,81 @@ export async function updateUserTeamRole(
   return { updated: getAffectedRows(result) === 1 };
 }
 
-// TODO: add feature queries here as your schema grows.
+async function getRequiredDb() {
+  const db = await getDb();
+  if (!db) throw new Error("Database is not configured");
+  return db;
+}
+
+export async function createRequest(request: InsertRequest): Promise<void> {
+  const db = await getRequiredDb();
+  await db.insert(requests).values(request);
+}
+
+export async function listApprovedRequests() {
+  const db = await getRequiredDb();
+  return db
+    .select({
+      id: requests.id,
+      lookingFor: requests.lookingFor,
+      gender: requests.gender,
+      preferredGender: requests.preferredGender,
+      age: requests.age,
+      location: requests.location,
+      description: requests.description,
+      createdAt: requests.createdAt,
+    })
+    .from(requests)
+    .where(eq(requests.status, "approved"))
+    .orderBy(desc(requests.createdAt))
+    .limit(200);
+}
+
+export async function listRequestsForAdmin() {
+  const db = await getRequiredDb();
+  return db
+    .select({
+      id: requests.id,
+      lookingFor: requests.lookingFor,
+      gender: requests.gender,
+      preferredGender: requests.preferredGender,
+      age: requests.age,
+      location: requests.location,
+      description: requests.description,
+      phone: requests.phone,
+      privacyConsentAt: requests.privacyConsentAt,
+      status: requests.status,
+      createdAt: requests.createdAt,
+    })
+    .from(requests)
+    .orderBy(desc(requests.createdAt))
+    .limit(200);
+}
+
+export async function getRequestPhoto(id: number) {
+  const db = await getRequiredDb();
+  const [record] = await db
+    .select({ photoData: requests.photoData, photoMimeType: requests.photoMimeType })
+    .from(requests)
+    .where(eq(requests.id, id))
+    .limit(1);
+  return record;
+}
+
+export async function setRequestStatus(
+  id: number,
+  status: "approved" | "rejected",
+): Promise<boolean> {
+  const db = await getRequiredDb();
+  const result = await db
+    .update(requests)
+    .set({ status, reviewedAt: new Date() })
+    .where(eq(requests.id, id));
+  return getAffectedRows(result) === 1;
+}
+
+export async function deleteRequest(id: number): Promise<boolean> {
+  const db = await getRequiredDb();
+  const result = await db.delete(requests).where(eq(requests.id, id));
+  return getAffectedRows(result) === 1;
+}

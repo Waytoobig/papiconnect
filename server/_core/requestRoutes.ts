@@ -1,0 +1,280 @@
+import multer from "multer";
+import { z } from "zod";
+import type { Express, NextFunction, Request, Response } from "express";
+import * as db from "../db";
+import {
+  clearAdminSessionCookie,
+  createAdminSession,
+  isAdminConfigured,
+  requireAdmin,
+  setAdminSessionCookie,
+  verifyAdminCredentials,
+} from "./adminAuth";
+import { isSupportedPhoto, isSupportedPhotoType, toPublicRequest } from "./requestPrivacy";
+
+const requestSchema = z.object({
+  lookingFor: z.enum(["FWB", "Fuckmate", "Hookup", "One-night", "Casual Dating", "Other"]),
+  gender: z.string().trim().min(1).max(40),
+  preferredGender: z.string().trim().min(1).max(40),
+  age: z.coerce.number().int().min(18).max(100),
+  location: z.string().trim().min(2).max(80),
+  description: z.string().trim().max(300).optional().default(""),
+  whatsapp: z.string().trim().regex(/^[+0-9().\-\s]{7,30}$/),
+  privacyConsent: z.literal("yes"),
+});
+
+const adminLoginSchema = z.object({
+  email: z.string().trim().email().max(320),
+  password: z.string().min(1).max(256),
+});
+
+const adminStatusSchema = z.object({
+  status: z.enum(["approved", "rejected"]),
+});
+
+const requestRateLimits = new Map<string, number[]>();
+const adminLoginAttempts = new Map<string, { count: number; resetAt: number }>();
+const MAX_PHOTO_BYTES = 4 * 1024 * 1024;
+const REQUEST_WINDOW_MS = 60 * 60 * 1000;
+const ADMIN_LOGIN_WINDOW_MS = 15 * 60 * 1000;
+
+const photoUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: MAX_PHOTO_BYTES, fieldSize: 1024, fields: 8, files: 1, parts: 9 },
+  fileFilter: (_req, file, callback) => {
+    if (isSupportedPhotoType(file.mimetype)) {
+      callback(null, true);
+      return;
+    }
+    callback(new Error("Unsupported image type"));
+  },
+});
+
+function clean(value: string): string {
+  return value.replace(/[<>]/g, "").trim();
+}
+
+function getClientKey(req: Request): string {
+  return req.ip || req.socket.remoteAddress || "unknown";
+}
+
+function isRequestRateLimited(key: string, now: number): boolean {
+  const recent = (requestRateLimits.get(key) ?? []).filter(time => now - time < REQUEST_WINDOW_MS);
+  if (recent.length >= 3) {
+    requestRateLimits.set(key, recent);
+    return true;
+  }
+  requestRateLimits.set(key, [...recent, now]);
+  return false;
+}
+
+function enforceRequestRateLimit(req: Request, res: Response, next: NextFunction): void {
+  if (isRequestRateLimited(getClientKey(req), Date.now())) {
+    res.status(429).json({ error: "Too many requests. Please try again later." });
+    return;
+  }
+  next();
+}
+
+function isAdminLoginRateLimited(key: string, now: number): boolean {
+  const attempts = adminLoginAttempts.get(key);
+  if (!attempts || attempts.resetAt <= now) {
+    adminLoginAttempts.set(key, { count: 1, resetAt: now + ADMIN_LOGIN_WINDOW_MS });
+    return false;
+  }
+  if (attempts.count >= 5) return true;
+  attempts.count++;
+  return false;
+}
+
+function safeErrorCode(error: unknown): string {
+  if (!error || typeof error !== "object" || !("code" in error)) return "UNKNOWN";
+  const code = error.code;
+  return typeof code === "string" && /^[A-Z0-9_]{1,40}$/.test(code) ? code : "UNKNOWN";
+}
+
+function databaseUnavailable(res: Response, error: unknown): void {
+  console.error(`[Requests] Database operation failed (${safeErrorCode(error)})`);
+  res.status(503).json({ error: "Request storage is unavailable. Please try again later." });
+}
+
+function handlePhotoUpload(req: Request, res: Response, next: NextFunction): void {
+  photoUpload.single("photo")(req, res, error => {
+    if (!error) {
+      next();
+      return;
+    }
+    if (error instanceof multer.MulterError && error.code === "LIMIT_FILE_SIZE") {
+      res.status(413).json({ error: "Photo must be 4 MB or smaller." });
+      return;
+    }
+    res.status(400).json({ error: "Upload a JPEG, PNG, or WebP photo." });
+  });
+}
+
+function getRequestId(value: string): number | undefined {
+  if (!/^[1-9]\d{0,9}$/.test(value)) return undefined;
+  const id = Number(value);
+  return Number.isSafeInteger(id) ? id : undefined;
+}
+
+export function registerRequestRoutes(app: Express): void {
+  app.use("/api/admin", (_req, res, next) => {
+    res.set("Cache-Control", "no-store");
+    next();
+  });
+
+  app.get("/api/requests", async (_req, res) => {
+    try {
+      const approved = await db.listApprovedRequests();
+      res.set("Cache-Control", "no-store").json(approved.map(toPublicRequest));
+    } catch (error) {
+      databaseUnavailable(res, error);
+    }
+  });
+
+  app.post("/api/requests", enforceRequestRateLimit, handlePhotoUpload, async (req, res) => {
+    const parsed = requestSchema.safeParse(req.body);
+    if (!parsed.success || !req.file || !isSupportedPhoto(req.file.buffer, req.file.mimetype)) {
+      res.status(400).json({ error: "Complete all required fields and upload a valid photo." });
+      return;
+    }
+
+    const data = parsed.data;
+    try {
+      await db.createRequest({
+        lookingFor: data.lookingFor,
+        gender: clean(data.gender),
+        preferredGender: clean(data.preferredGender),
+        age: data.age,
+        location: clean(data.location),
+        description: clean(data.description),
+        phone: clean(data.whatsapp),
+        photoData: req.file.buffer.toString("base64"),
+        photoMimeType: req.file.mimetype,
+        privacyConsentAt: new Date(),
+        status: "pending",
+      });
+      res.status(201).json({ ok: true });
+    } catch (error) {
+      databaseUnavailable(res, error);
+    }
+  });
+
+  app.post("/api/admin/login", (req, res) => {
+    if (!isAdminConfigured()) {
+      res.status(503).json({ error: "Admin sign-in is not configured." });
+      return;
+    }
+
+    const parsed = adminLoginSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: "Enter a valid email and password." });
+      return;
+    }
+
+    if (isAdminLoginRateLimited(getClientKey(req), Date.now())) {
+      res.status(429).json({ error: "Too many sign-in attempts. Try again later." });
+      return;
+    }
+
+    if (!verifyAdminCredentials(parsed.data.email, parsed.data.password)) {
+      res.status(401).json({ error: "Email or password is incorrect." });
+      return;
+    }
+
+    const secret = process.env.PAPICONNECT_ADMIN_SESSION_SECRET!;
+    const token = createAdminSession(secret);
+    setAdminSessionCookie(res, token);
+    res.json({ ok: true });
+  });
+
+  app.get("/api/admin/session", (req, res) => {
+    if (!isAdminConfigured()) {
+      res.status(503).json({ error: "Admin sign-in is not configured." });
+      return;
+    }
+    requireAdmin(req, res, () => {
+      res.json({ email: process.env.PAPICONNECT_ADMIN_EMAIL });
+    });
+  });
+
+  app.post("/api/admin/logout", (_req, res) => {
+    clearAdminSessionCookie(res);
+    res.json({ ok: true });
+  });
+
+  app.get("/api/admin/requests", requireAdmin, async (_req, res) => {
+    try {
+      res.json(await db.listRequestsForAdmin());
+    } catch (error) {
+      databaseUnavailable(res, error);
+    }
+  });
+
+  app.get("/api/admin/requests/:id/photo", requireAdmin, async (req, res) => {
+    const id = getRequestId(req.params.id);
+    if (!id) {
+      res.status(400).json({ error: "Invalid request ID." });
+      return;
+    }
+
+    try {
+      const photo = await db.getRequestPhoto(id);
+      if (!photo) {
+        res.status(404).json({ error: "Photo not found." });
+        return;
+      }
+      const photoData = Buffer.from(photo.photoData, "base64");
+      if (!isSupportedPhoto(photoData, photo.photoMimeType)) {
+        res.status(404).json({ error: "Photo not found." });
+        return;
+      }
+      res
+        .set("Cache-Control", "private, no-store")
+        .set("X-Content-Type-Options", "nosniff")
+        .type(photo.photoMimeType)
+        .send(photoData);
+    } catch (error) {
+      databaseUnavailable(res, error);
+    }
+  });
+
+  app.put("/api/admin/requests/:id/status", requireAdmin, async (req, res) => {
+    const id = getRequestId(req.params.id);
+    const parsed = adminStatusSchema.safeParse(req.body);
+    if (!id || !parsed.success) {
+      res.status(400).json({ error: "Invalid request or status." });
+      return;
+    }
+
+    try {
+      const updated = await db.setRequestStatus(id, parsed.data.status);
+      if (!updated) {
+        res.status(404).json({ error: "Request not found." });
+        return;
+      }
+      res.json({ ok: true });
+    } catch (error) {
+      databaseUnavailable(res, error);
+    }
+  });
+
+  app.delete("/api/admin/requests/:id", requireAdmin, async (req, res) => {
+    const id = getRequestId(req.params.id);
+    if (!id) {
+      res.status(400).json({ error: "Invalid request ID." });
+      return;
+    }
+    try {
+      const deleted = await db.deleteRequest(id);
+      if (!deleted) {
+        res.status(404).json({ error: "Request not found." });
+        return;
+      }
+      res.json({ ok: true });
+    } catch (error) {
+      databaseUnavailable(res, error);
+    }
+  });
+}

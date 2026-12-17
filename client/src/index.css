@@ -24,3 +24,46 @@ footer { max-width:1180px; margin:auto; border-top:1px solid var(--line); paddin
 @media (prefers-reduced-motion:reduce) { html { scroll-behavior:auto; }.btn { transition:none; } }
 
 .field input ~ .select-chevron, .field textarea ~ .select-chevron { display:none; }
+.privacy-consent { display:flex; align-items:flex-start; gap:10px; margin-top:20px; color:var(--muted); font-size:12px; line-height:1.55; }
+.privacy-consent input { flex:none; margin-top:2px; accent-color:var(--red); }
+.browse-empty { margin:28px 0; color:var(--muted); }
+.listing-contact-note { display:flex; align-items:center; gap:8px; border-top:1px solid var(--line); padding-top:14px; margin:16px 0 0; color:#aaa4aa; font-size:12px; }
+.listing-contact-note svg { flex:none; color:var(--red); }
+.admin-page { min-height:100vh; padding:24px; background:radial-gradient(circle at 75% 0%,rgba(255,77,95,.08),transparent 28rem),var(--bg); }
+.admin-content { max-width:1100px; margin:0 auto; padding:28px 0; }
+.admin-header,.admin-header-actions,.admin-request-heading,.admin-actions { display:flex; align-items:center; justify-content:space-between; gap:14px; }
+.admin-header { margin-bottom:28px; }
+.admin-header h1,.admin-login h1 { margin:12px 0; font:700 clamp(38px,7vw,64px)/1 'Space Grotesk'; letter-spacing:-2px; }
+.admin-muted,.admin-request-meta,.admin-consent { color:var(--muted); font-size:13px; line-height:1.55; }
+.admin-panel { background:var(--surface); border:1px solid var(--line); border-radius:14px; padding:22px; }
+.admin-login { width:min(100%,480px); margin:10vh auto; }
+.admin-form { display:grid; gap:16px; margin:24px 0; }
+.admin-form label { display:grid; gap:8px; color:#cbc7ca; font-size:13px; }
+.admin-form input { width:100%; min-height:48px; padding:0 12px; border:1px solid var(--line); border-radius:8px; background:var(--bg); color:var(--text); }
+.admin-form input:focus { outline:2px solid var(--red); outline-offset:1px; }
+.admin-back-link { display:inline-block; margin-top:10px; color:var(--muted); font-size:13px; }
+.admin-request-list { display:grid; gap:18px; }
+.admin-request { display:grid; grid-template-columns:minmax(160px,240px) 1fr; gap:22px; }
+.admin-request-photo img { display:block; width:100%; max-height:320px; object-fit:cover; border-radius:10px; background:var(--bg); }
+.admin-request-heading { align-items:flex-start; }
+.admin-request-heading h2 { margin:8px 0; font:600 24px 'Space Grotesk'; }
+.admin-request-meta { margin:0; }
+.admin-request-content>p { color:#c5c0c5; font-size:14px; line-height:1.5; }
+.admin-description { white-space:pre-wrap; }
+.admin-private-contact { padding:12px; border:1px solid #63313a; border-radius:8px; background:#251419; }
+.admin-private-contact a { color:#ff8490; font-weight:700; }
+.admin-consent { font-size:11px; }
+.admin-status { padding:6px 10px; border-radius:99px; background:#28252b; color:#d5cfd5; font-size:11px; text-transform:uppercase; }
+.admin-status-approved { background:#173424; color:#91e0ad; }
+.admin-status-rejected { background:#3a2024; color:#ffabb2; }
+.admin-actions { justify-content:flex-start; flex-wrap:wrap; margin-top:18px; }
+.admin-actions .btn { min-height:42px; }
+.btn-danger { color:#ffabb2; background:#3a2024; border:1px solid #63313a; }
+.btn-danger:hover { background:#51232a; }
+@media (max-width:640px) {
+  .admin-page { padding:16px; }
+  .admin-header,.admin-request { display:flex; flex-direction:column; align-items:stretch; }
+  .admin-header-actions { flex-wrap:wrap; }
+  .admin-request-photo img { max-height:420px; }
+  .admin-actions { align-items:stretch; }
+}
