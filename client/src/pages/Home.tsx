@@ -153,7 +153,7 @@ function RequestView() {
             <Field label="What are you looking for?" required>
               <select required value={form.lookingFor} onChange={e => update("lookingFor", e.target.value)}>
                 <option value="">Select one</option>
-                {["FWB", "Fuckmate", "Hookup", "One-night", "Casual Dating", "Other"].map(x => <option key={x}>{x}</option>)}
+                {["FWB", "Fuckmate", "Hookup", "One-night", "Serious Relationship", "Other"].map(x => <option key={x}>{x}</option>)}
               </select>
             </Field>
             <Field label="Your gender" required>

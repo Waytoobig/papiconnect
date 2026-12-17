@@ -16,7 +16,7 @@ import { createSuccessfulRequestLimiter } from "./requestRateLimit";
 import { isValidDesiredAgeRange } from "../../shared/ageRange";
 
 const requestSchema = z.object({
-  lookingFor: z.enum(["FWB", "Fuckmate", "Hookup", "One-night", "Casual Dating", "Other"]),
+  lookingFor: z.enum(["FWB", "Fuckmate", "Hookup", "One-night", "Serious Relationship", "Other"]),
   gender: z.string().trim().min(1).max(40),
   preferredGender: z.string().trim().min(1).max(40),
   age: z.coerce.number().int().min(18).max(100),
